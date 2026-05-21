@@ -467,6 +467,105 @@ fn active_decision_blockers_include_status_indicators_and_notification_state() -
 }
 
 #[test]
+fn active_decision_blockers_paginate_after_filtering() -> Result<()> {
+    let graph = graph_from_events([
+        test_event(
+            1,
+            EventType::BlockerReported,
+            "agent:first",
+            json!({
+                "blocker_id": "blocker:first",
+                "blocked_actor_id": "agent:first",
+                "decision_id": null,
+                "topic_keys": ["billing"],
+                "blocked_ref": "task:first",
+                "blocked_ref_type": "task",
+                "reason": "Need billing owner approval",
+                "priority": "p0",
+                "last_progress_at": "2026-01-01T00:00:00Z",
+                "required_owner_id": "actor:billing-owner"
+            }),
+            "2026-01-01T00:00:00Z",
+        ),
+        test_event(
+            2,
+            EventType::BlockerReported,
+            "agent:second",
+            json!({
+                "blocker_id": "blocker:second",
+                "blocked_actor_id": "agent:second",
+                "decision_id": null,
+                "topic_keys": ["billing"],
+                "blocked_ref": "task:second",
+                "blocked_ref_type": "task",
+                "reason": "Need billing owner to choose launch path",
+                "priority": "p1",
+                "last_progress_at": "2026-01-01T00:01:00Z",
+                "required_owner_id": "actor:billing-owner"
+            }),
+            "2026-01-01T00:01:00Z",
+        ),
+        test_event(
+            3,
+            EventType::BlockerReported,
+            "agent:other",
+            json!({
+                "blocker_id": "blocker:other-topic",
+                "blocked_actor_id": "agent:other",
+                "decision_id": null,
+                "topic_keys": ["infra"],
+                "blocked_ref": "task:other",
+                "blocked_ref_type": "task",
+                "reason": "Different owner and topic",
+                "priority": "p0",
+                "last_progress_at": "2026-01-01T00:02:00Z",
+                "required_owner_id": "actor:infra-owner"
+            }),
+            "2026-01-01T00:02:00Z",
+        ),
+    ])?;
+
+    let first = get_active_decision_blockers(
+        &graph,
+        &ActiveDecisionBlockersRequest {
+            filters: DecisionBlockerFilters {
+                topic_keys: vec!["billing".to_owned()],
+                required_owner_ids: vec!["actor:billing-owner".to_owned()],
+                ..DecisionBlockerFilters::default()
+            },
+            limit: 1,
+            cursor: None,
+        },
+    )?;
+
+    assert_eq!(first.result_count, 1);
+    assert!(first.truncated);
+    assert_eq!(first.data.total_matches, 2);
+    assert_eq!(first.data.items[0].id, "blocker:first");
+    assert_eq!(first.data.next_cursor.as_deref(), Some("1"));
+
+    let second = get_active_decision_blockers(
+        &graph,
+        &ActiveDecisionBlockersRequest {
+            filters: DecisionBlockerFilters {
+                topic_keys: vec!["billing".to_owned()],
+                required_owner_ids: vec!["actor:billing-owner".to_owned()],
+                ..DecisionBlockerFilters::default()
+            },
+            limit: 1,
+            cursor: first.data.next_cursor,
+        },
+    )?;
+
+    assert_eq!(second.result_count, 1);
+    assert!(!second.truncated);
+    assert_eq!(second.data.items[0].id, "blocker:second");
+    assert_eq!(second.data.next_cursor, None);
+
+    Ok(())
+}
+
+#[test]
 fn notification_candidates_use_thresholds_and_dedupe_keys() -> Result<()> {
     let graph = graph_from_events([test_event(
         1,
