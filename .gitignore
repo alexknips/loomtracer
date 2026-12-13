@@ -15,6 +15,9 @@
 /cursor.mcp.json
 /gemini.mcp.json
 /opencode.json
+/.cursor.mcp.json*.bak
+/.gemini.mcp.json*.bak
+/.opencode.json*.bak
 /*.mcp.json.*.bak
 /*.json.*.bak
 
